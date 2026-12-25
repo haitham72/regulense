@@ -1,3 +1,4 @@
+import AnsweredBy from "./AnsweredBy";
 import { useDiffFollowup } from "../api/client";
 import type { Provider } from "../types/api";
 import CacheNotice from "./CacheNotice";
@@ -87,6 +88,7 @@ export default function DiffFollowup({ docCode, currentDocumentId, citedText, ci
           <p className="text-[14px] leading-relaxed" style={{ color: "var(--ink)", fontFamily: "var(--font-body)" }}>
             {mutation.data.explanation}
           </p>
+          {mutation.data.answered_by && <AnsweredBy model={mutation.data.answered_by} />}
           <p className="mt-2 text-[11px]" style={{ color: "var(--ink-faint)" }}>
             Compared full text against v{mutation.data.previous_version} &middot; {mutation.data.previous_effective_date}
           </p>

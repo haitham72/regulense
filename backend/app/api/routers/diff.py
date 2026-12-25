@@ -150,6 +150,9 @@ def diff_followup(request: Request, req: DiffFollowupRequest):
             "previous_effective_date": prev["effective_date"],
             "explanation": explanation,
         }
+        # Says so when a lighter or backup model wrote this instead of CHAT_MODEL.
+        if req.provider == "openai" and active_model != config.CHAT_MODEL:
+            result["answered_by"] = active_model
         # Only the configured model's text is cached, never a fallback or local one.
         if active_model == config.CHAT_MODEL:
             store_diff_cache(conn, req.current_document_id, prev["id"], req.question, result)

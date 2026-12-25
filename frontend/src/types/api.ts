@@ -146,6 +146,7 @@ export interface DiffFollowupRequest {
 }
 
 export interface DiffFollowupResult {
+  answered_by?: string;
   available: true;
   previous_version: string;
   previous_effective_date: string;
@@ -179,6 +180,7 @@ export interface RelatedOfficialDocument {
 }
 
 export interface CrossCheckRegulationResult {
+  answered_by?: string;
   available: true;
   explanation: string;
   documents: RelatedOfficialDocument[];

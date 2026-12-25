@@ -9,9 +9,11 @@ import pytest
 from fastapi import HTTPException
 
 from app.api.routers import ask as ask_router
+from app.api.routers import cross_check
 from app.api.schemas.ask import AskRequest
+from app.api.schemas.cross_check import CrossCheckRegulationRequest
 from app.core import config, retrieval
-from tests.conftest import QUERY_VEC, fake_request, seed_official_doc
+from tests.conftest import QUERY_VEC, fake_request, seed_document, seed_official_doc
 
 QUESTION = "What are the telehealth standards?"
 RAW = "Error code: 404 - The requested model does not exist"
@@ -168,3 +170,23 @@ def test_embedding_failure_is_also_plain(monkeypatch):
         _ask()
     assert caught.value.detail == config.BUSY_MESSAGE
     assert "404" not in _stream_body()
+
+
+@pytest.mark.parametrize("model", ["gpt-4o-mini", "glm-5.3-flash-free"])
+def test_cross_check_names_a_stand_in_model(conn, monkeypatch, model):
+    reply = MagicMock(choices=[MagicMock(message=MagicMock(content="Comparison."))])
+    monkeypatch.setattr(cross_check, "get_connection", lambda: conn)
+    monkeypatch.setattr(cross_check, "release_connection", lambda c: None)
+    monkeypatch.setattr(cross_check, "chat_completion", lambda *a, **kw: (reply, model))
+    monkeypatch.setattr(cross_check, "find_related_official_docs", lambda *a, **kw: [
+        {"doc_code": "X", "title": "T", "version": "1", "authority": "DHA", "page": 1, "text": "t"}])
+    monkeypatch.setattr(cross_check, "embed", lambda text: QUERY_VEC)
+    doc_id = seed_document(conn, doc_code="RESEARCH/X", tier="research")
+    req = CrossCheckRegulationRequest(
+        doc_code="RESEARCH/X", current_document_id=doc_id, cited_text="c", cited_page=1,
+        question="How does this relate?")
+
+    assert cross_check.cross_check_regulation(fake_request(), req)["answered_by"] == model
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM cross_check_cache WHERE current_document_id = %s", (doc_id,))
+        assert cur.fetchone()[0] == 0

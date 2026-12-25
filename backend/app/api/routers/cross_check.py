@@ -124,6 +124,9 @@ def cross_check_regulation(request: Request, req: CrossCheckRegulationRequest):
                 for r in related
             ],
         }
+        # Says so when a lighter or backup model wrote this instead of CHAT_MODEL.
+        if req.provider == "openai" and active_model != config.CHAT_MODEL:
+            result["answered_by"] = active_model
         # Only the configured model's text is cached, never a fallback or local one.
         if active_model == config.CHAT_MODEL:
             store_cross_check_cache(conn, req.current_document_id, req.cited_page, req.question, result)

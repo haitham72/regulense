@@ -1,3 +1,4 @@
+import AnsweredBy from "./AnsweredBy";
 import { useCrossCheckRegulation } from "../api/client";
 import type { Provider } from "../types/api";
 import { getOfficialAuthorityStyle } from "./AuthorityBadge";
@@ -98,6 +99,7 @@ export default function CrossCheckRegulation({
           <p className="text-[14px] leading-relaxed" style={{ color: "var(--ink)", fontFamily: "var(--font-body)" }}>
             {mutation.data.explanation}
           </p>
+          {mutation.data.answered_by && <AnsweredBy model={mutation.data.answered_by} />}
           <div className="mt-3 flex flex-col gap-1.5">
             {mutation.data.documents.map((doc) => {
               const { code, color, bg } = getOfficialAuthorityStyle(doc.authority);
