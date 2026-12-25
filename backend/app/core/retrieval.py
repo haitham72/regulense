@@ -125,7 +125,7 @@ def _mark_openai_degraded() -> None:
 # NaraRouter instead -- a soft cap that degrades service rather than hard-blocking with
 # a 429. Single uvicorn worker (see render.yaml), so plain in-memory state is safe --
 # same reasoning as the connection pool in db.py.
-OPENAI_PER_IP_LIMIT = 3
+OPENAI_PER_IP_LIMIT = int(os.environ.get("OPENAI_PER_IP_LIMIT", "12"))  # a new question uses 2
 OPENAI_PER_IP_WINDOW_SECONDS = 60
 _openai_calls_by_ip: dict[str, list[float]] = {}
 
