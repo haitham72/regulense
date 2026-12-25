@@ -3,9 +3,12 @@ Hybrid retrieval (pgvector cosine + Postgres full-text) with RRF fusion, superse
 filtering, and mandatory-citation-or-abstain answering. Shared by ask.py (CLI) and
 demo.py (naive-vs-ReguLense side-by-side).
 """
+import contextvars
 import logging
 import os
+import queue
 import re
+import threading
 import time
 
 import concurrent.futures
@@ -29,14 +32,13 @@ from app.core.answer_cache import (
     store_answer_cache,
 )
 from app.core.cache_evict import sign_cache_token
-from app.core.config import CACHE_HIT_THRESHOLD
+from app.core.config import CACHE_HIT_THRESHOLD, CHAT_MODEL, CHAT_REASONING_EFFORT
 from app.core.safety import build_user_message, screen_question
 from app.services.suggestions import find_suggested_followups, is_mined_question
 
 logger = logging.getLogger(__name__)
 
 EMBED_MODEL = "text-embedding-3-small"
-CHAT_MODEL = "gpt-4o-mini"
 RRF_K = 60  # RRF k parameter
 CANDIDATES_PER_METHOD = 15  # 15 candidates per method (semantic + full-text)
 TOP_N_FOR_ANSWER = 7  # Top chunks for answer that is passed to the LLM
@@ -196,22 +198,41 @@ def _openai_embed_create(text: str) -> list[float]:
     return client.embeddings.create(model=EMBED_MODEL, input=[text]).data[0].embedding
 
 
+_REASONING_MODEL_PREFIXES = ("gpt-5", "gpt-6", "o1", "o3", "o4")
+
+
+def openai_params(model: str, max_tokens: int | None = None) -> dict:
+    """OpenAI-only call parameters. Reasoning models reject temperature=0 and
+    max_tokens; they take reasoning_effort and max_completion_tokens instead."""
+    if model.startswith(_REASONING_MODEL_PREFIXES):
+        params: dict = {"reasoning_effort": CHAT_REASONING_EFFORT}
+        if max_tokens is not None:
+            params["max_completion_tokens"] = max_tokens
+        return params
+    params = {"temperature": 0}
+    if max_tokens is not None:
+        params["max_tokens"] = max_tokens
+    return params
+
+
 def chat_completion(messages: list[dict], client_ip: str | None = None, stream: bool = False,
-                    max_tokens: int | None = None):
+                    max_tokens: int | None = None, model: str | None = None):
     """OpenAI first, NaraRouter fallback on failure or per-IP overuse -- see the
     comments above. Shared by generate_answer(), the guardrail, and the on-demand
     /diff-followup and /cross-check-regulation routers, which call this directly
     since they build their own one-off prompts rather than going through
-    _build_messages(). max_tokens is passed through only when set (None keeps the
-    existing calls byte-identical). Returns (response, active_model_actually_used)."""
+    _build_messages(). max_tokens is passed through only when set; `model` overrides
+    CHAT_MODEL on the OpenAI attempt (the guardrail uses it). Returns (response, active_model_actually_used)."""
     ip_limited = client_ip is not None and _openai_ip_limit_exceeded(client_ip)
     extra = {} if max_tokens is None else {"max_tokens": max_tokens}
+    openai_model = model or CHAT_MODEL
     if not _openai_is_degraded() and not ip_limited:
         try:
-            resp = _openai_chat_create(model=CHAT_MODEL, messages=messages, temperature=0, stream=stream, **extra)
+            resp = _openai_chat_create(model=openai_model, messages=messages, stream=stream,
+                                       **openai_params(openai_model, max_tokens))
             if client_ip is not None:
                 _record_openai_call(client_ip)
-            return resp, CHAT_MODEL
+            return resp, openai_model
         except Exception:
             _mark_openai_degraded()
     if nararouter_client is None:
@@ -304,6 +325,36 @@ def _call_with_heartbeats(store: list, fn, *args, **kwargs):
                 return
             except concurrent.futures.TimeoutError:
                 yield {"step": "heartbeat"}
+
+
+def _stream_with_heartbeats(create, **kwargs):
+    """Iterates a streaming completion on a worker thread and yields its chunks, plus
+    {"step": "heartbeat"} whenever nothing arrived for STREAM_HEARTBEAT_SECONDS. A
+    reasoning model sends no text while it thinks, which would otherwise leave the SSE
+    response silent. The context is copied so tracing keeps its parent run."""
+    items: queue.Queue = queue.Queue()
+    done = object()
+
+    def pump():
+        try:
+            for chunk in create(**kwargs):
+                items.put(chunk)
+            items.put(done)
+        except Exception as exc:
+            items.put(exc)
+
+    threading.Thread(target=contextvars.copy_context().run, args=(pump,), daemon=True).start()
+    while True:
+        try:
+            item = items.get(timeout=STREAM_HEARTBEAT_SECONDS)
+        except queue.Empty:
+            yield {"step": "heartbeat"}
+            continue
+        if item is done:
+            return
+        if isinstance(item, Exception):
+            raise item
+        yield item
 
 
 def _attach_suggested_followups(
@@ -906,7 +957,7 @@ def answer_question_stream(
         use_nara = _openai_is_degraded() or (client_ip is not None and _openai_ip_limit_exceeded(client_ip))
         if not use_nara:
             try:
-                # Token-level streaming for OpenAI only -- gpt-4o-mini never emits the
+                # Token-level streaming for OpenAI only -- OpenAI models never emit the
                 # <think> blocks that make local-model streaming risky (see the else
                 # branch's generate_answer() call, which strips those before streaming
                 # would). NaraRouter's own streaming is unreliable in two different ways
@@ -914,10 +965,16 @@ def answer_question_stream(
                 # an empty choices list (crashes a naive .choices[0]), and sometimes
                 # drops a mid-stream APIError after already sending a partial answer --
                 # so it's never streamed here, see the branch below.
-                stream_iter = client.chat.completions.create(model=CHAT_MODEL, messages=messages, temperature=0, stream=True)
+                stream_iter = _stream_with_heartbeats(
+                    client.chat.completions.create,
+                    model=CHAT_MODEL, messages=messages, stream=True, **openai_params(CHAT_MODEL),
+                )
                 active_model = CHAT_MODEL
                 answer_text = ""
                 for stream_chunk in stream_iter:
+                    if isinstance(stream_chunk, dict):
+                        yield stream_chunk  # heartbeat
+                        continue
                     if not stream_chunk.choices:
                         continue  # defensive: a usage-stats trailer chunk, not a real delta
                     delta = stream_chunk.choices[0].delta.content

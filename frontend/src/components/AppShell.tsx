@@ -23,7 +23,6 @@ function saveCollapsed(value: boolean): void {
 interface Props {
   children: (api: { onToggleSidebar: () => void }) => ReactNode;
   onNewChat: () => void;
-  onHome: () => void;
   chats: ChatSummary[];
   activeChatId: string | null;
   onSelectChat: (chatId: string) => void;
@@ -38,7 +37,7 @@ interface Props {
  * decided by the viewport width *at click time* (matchMedia), since CSS -- not React
  * state -- is what decides which of the two mechanisms (drawer vs. collapse) is even
  * visible to the user at that width. */
-export default function AppShell({ children, onNewChat, onHome, chats, activeChatId, onSelectChat }: Props) {
+export default function AppShell({ children, onNewChat, chats, activeChatId, onSelectChat }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadCollapsed);
   const close = () => setSidebarOpen(false);
@@ -55,7 +54,7 @@ export default function AppShell({ children, onNewChat, onHome, chats, activeCha
     }
   };
 
-  // Escape closes the drawer, matching the app's other overlays (onboarding, popups).
+  // Escape closes the drawer, matching the app's other overlays.
   useEffect(() => {
     if (!sidebarOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -85,10 +84,6 @@ export default function AppShell({ children, onNewChat, onHome, chats, activeCha
         collapsed={sidebarCollapsed}
         onNewChat={() => {
           onNewChat();
-          close();
-        }}
-        onHome={() => {
-          onHome();
           close();
         }}
         chats={chats}

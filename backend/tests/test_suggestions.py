@@ -220,14 +220,14 @@ def _mock_relevant_guardrail(monkeypatch):
     mock_response = MagicMock()
     mock_response.choices = [MagicMock(message=MagicMock(content=RELEVANT_VERDICT))]
     monkeypatch.setattr(retrieval, "chat_completion",
-                        MagicMock(return_value=(mock_response, "gpt-4o-mini")))
+                        MagicMock(return_value=(mock_response, retrieval.CHAT_MODEL)))
 
 
 def _mock_off_topic_guardrail(monkeypatch):
     mock_response = MagicMock()
     mock_response.choices = [MagicMock(message=MagicMock(content=OFF_TOPIC_VERDICT))]
     monkeypatch.setattr(retrieval, "chat_completion",
-                        MagicMock(return_value=(mock_response, "gpt-4o-mini")))
+                        MagicMock(return_value=(mock_response, retrieval.CHAT_MODEL)))
 
 
 def test_off_topic_carries_mined_suggestions_not_guard_inventions(conn, redis_conn, monkeypatch):
@@ -295,7 +295,7 @@ def test_answer_includes_mined_followups(conn, redis_conn, monkeypatch):
         doc_id = cur.fetchone()[0]
     _insert_suggestion(conn, "How long is the DHA license valid?", QUERY_VEC, doc_id)
     monkeypatch.setattr(retrieval, "embed", lambda text: QUERY_VEC)
-    monkeypatch.setattr(retrieval, "generate_answer", lambda *a, **kw: ("Stub answer.", "gpt-4o-mini"))
+    monkeypatch.setattr(retrieval, "generate_answer", lambda *a, **kw: ("Stub answer.", retrieval.CHAT_MODEL))
     _mock_relevant_guardrail(monkeypatch)
 
     result = retrieval.answer_question(conn, "What are the telehealth standards?", superseded_filter=False)
@@ -316,7 +316,7 @@ def test_stream_includes_mined_followups(conn, redis_conn, monkeypatch):
         doc_id = cur.fetchone()[0]
     _insert_suggestion(conn, "How long is the DHA license valid?", QUERY_VEC, doc_id)
     monkeypatch.setattr(retrieval, "embed", lambda text: QUERY_VEC)
-    monkeypatch.setattr(retrieval, "generate_answer", lambda *a, **kw: ("Stub answer.", "gpt-4o-mini"))
+    monkeypatch.setattr(retrieval, "generate_answer", lambda *a, **kw: ("Stub answer.", retrieval.CHAT_MODEL))
     _mock_relevant_guardrail(monkeypatch)
 
     events = list(retrieval.answer_question_stream(
@@ -345,7 +345,7 @@ def test_cache_stores_no_suggestions_and_repeat_recomputes_them(conn, redis_conn
     _insert_suggestion(conn, "Old suggestion?", QUERY_VEC, doc_id)
     embed_spy = MagicMock(return_value=QUERY_VEC)
     monkeypatch.setattr(retrieval, "embed", embed_spy)
-    monkeypatch.setattr(retrieval, "generate_answer", lambda *a, **kw: ("Stub answer.", "gpt-4o-mini"))
+    monkeypatch.setattr(retrieval, "generate_answer", lambda *a, **kw: ("Stub answer.", retrieval.CHAT_MODEL))
     _mock_relevant_guardrail(monkeypatch)
     question = "What are the telehealth standards?"
 
@@ -382,7 +382,7 @@ def test_stream_cache_hit_refreshes_suggestions(conn, redis_conn, monkeypatch):
         doc_id = cur.fetchone()[0]
     _insert_suggestion(conn, "First take?", QUERY_VEC, doc_id)
     monkeypatch.setattr(retrieval, "embed", lambda text: QUERY_VEC)
-    monkeypatch.setattr(retrieval, "generate_answer", lambda *a, **kw: ("Stub answer.", "gpt-4o-mini"))
+    monkeypatch.setattr(retrieval, "generate_answer", lambda *a, **kw: ("Stub answer.", retrieval.CHAT_MODEL))
     _mock_relevant_guardrail(monkeypatch)
     question = "What are the telehealth standards?"
 
@@ -409,7 +409,7 @@ def test_cache_hit_without_stored_embedding_drops_stale_suggestions(conn, redis_
         doc_id = cur.fetchone()[0]
     _insert_suggestion(conn, "Fresh one?", QUERY_VEC, doc_id)
     monkeypatch.setattr(retrieval, "embed", lambda text: QUERY_VEC)
-    monkeypatch.setattr(retrieval, "generate_answer", lambda *a, **kw: ("Stub answer.", "gpt-4o-mini"))
+    monkeypatch.setattr(retrieval, "generate_answer", lambda *a, **kw: ("Stub answer.", retrieval.CHAT_MODEL))
     _mock_relevant_guardrail(monkeypatch)
 
     def _boom(*a, **kw):

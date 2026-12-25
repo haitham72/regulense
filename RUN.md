@@ -70,6 +70,8 @@ python -m cli.manage_documents list
 | Variable | Default | Purpose |
 |---|---|---|
 | `OPENAI_API_KEY` | (required) | Embeddings and generation |
+| `CHAT_MODEL` | `gpt-6.1-terra` | Model for answers, version comparison and cross-check |
+| `CHAT_REASONING_EFFORT` | `medium` | Reasoning effort, sent only to reasoning models |
 | `NARAROUTER_API_KEY` | (unset) | Fallback chat provider on rate limit or outage |
 | `DATABASE_URL` or `PG*` | (none) | Postgres connection, set one or the other |
 | `REDIS_URL` | (unset) | L1 exact-key answer cache |

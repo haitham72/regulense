@@ -16,7 +16,7 @@ import pytest
 from app.core import answer_cache, retrieval
 from app.core.answer_cache import lookup_answer_cache
 from app.core.cache_warmup import warm_all_caches
-from app.core.diff_cache import lookup_diff_cache
+from app.core.diff_cache import cache_question, lookup_diff_cache
 from tests.conftest import seed_document, vec
 
 
@@ -61,7 +61,7 @@ def _insert_answer_cache_row(
     simulates rows that were written in a *previous* process's lifetime (the whole
     point of a boot warm-load), so going through today's live-write path would be
     testing the wrong thing."""
-    result = {"abstained": False, "answer": answer_text}
+    result = {"abstained": False, "answer": answer_text, "model_used": retrieval.CHAT_MODEL}
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -112,7 +112,7 @@ def _insert_diff_cache_row(
             (
                 current_document_id,
                 previous_document_id,
-                answer_cache.normalize_question(question_raw),
+                cache_question(question_raw),
                 question_raw,
                 json.dumps(result),
             ),

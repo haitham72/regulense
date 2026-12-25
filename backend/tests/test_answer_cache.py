@@ -58,7 +58,7 @@ def _clean_answer_cache(conn):
 SAMPLE_RESULT = {
     "abstained": False,
     "answer": "Findings: ...\n\nSummary: The nurse-to-patient ratio is 1:4.",
-    "model_used": "gpt-4o-mini",
+    "model_used": retrieval.CHAT_MODEL,
     "top_score": 0.81,
     "confidence_tier": "high",
     "document": {

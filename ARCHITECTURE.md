@@ -39,7 +39,7 @@ documents restored (they were missing from production, not from
 `parsed_documents.json`) = **64 documents in the corpus** (§2.2a). 4 records were
 ultimately dropped as unrecoverable or content-free, with reasons recorded in
 `ingestion/ocr_extraction.json`. Generation can run against OpenAI
-(`gpt-4o-mini`) or fully locally via LM Studio's OpenAI-compatible server (§4.5) —
+(`gpt-6.1-terra` by default) or fully locally via LM Studio's OpenAI-compatible server (§4.5) —
 retrieval and embeddings always stay on OpenAI regardless, since the corpus is already
 embedded at 1536-dim and a local embedding model would need a different dimension and a
 full re-embed.
@@ -429,7 +429,8 @@ across the whole corpus is the sane default.
 Up to **7** fused chunks (`TOP_N_FOR_ANSWER`) survive to `rrf_fuse()`, but only the ones
 that clear `CONFIDENCE_LOW` (§4.3's `filter_weak_chunks()`) are actually passed to the
 chat model — often fewer than 7 for a query with a sharp relevance drop-off partway down
-the list. The model runs at `temperature=0` with a system prompt that restricts it to
+the list. The model (`CHAT_MODEL`, default `gpt-6.1-terra` at `CHAT_REASONING_EFFORT=medium`;
+reasoning models take no `temperature`) runs with a system prompt that restricts it to
 only the provided excerpts, explicitly forbidding invented facts. The output format is
 deliberately structured, not a short paragraph: one bold direct-answer sentence, a
 `Findings:` section with as many bullets as the excerpts genuinely support (the prompt
@@ -452,7 +453,7 @@ leaking bracket-style references anyway despite being told not to, which is why 
 enumerates every literal form rather than one example.
 
 **Generation-only local model support.** `provider` (`"openai"` | `"local"`) and an
-optional `model` override route the same call to either OpenAI (`gpt-4o-mini` by default)
+optional `model` override route the same call to either OpenAI (`gpt-6.1-terra` by default)
 or a locally-running LM Studio server via its OpenAI-compatible endpoint — retrieval and
 embeddings always stay on OpenAI regardless (the corpus is embedded at 1536-dim; a local
 embedding model would need a different dimension and a full re-embed, a separate task).
@@ -498,7 +499,8 @@ the judge's own invented `SUGGESTIONS` list: that list stays in the payload as
 `suggested_questions` for API compatibility but is no longer rendered — it isn't
 scope-checked and once recommended a question the same guard then rejected.
 
-The judge model is ALWAYS gpt-4o-mini via the OpenAI→NaraRouter chain, never the
+The judge model is ALWAYS gpt-4o-mini (`GUARDRAIL_MODEL`, non-reasoning so its capped verdict
+cannot be used up by reasoning tokens) via the OpenAI→NaraRouter chain, never the
 answer's provider. Measured live: local qwen 4B rejected a real DHA question ("one
 school nurse per 750 students") that gpt-4o-mini accepted with identical retrieved
 evidence — a bad verdict silently suppresses a real answer, the one place a weaker
@@ -569,9 +571,10 @@ as a miss, never a 500). `answer_cache` is additionally semantic (paraphrases hi
 stored embeddings); the follow-up caches are exact-key on (document ids, page,
 normalized question) because the question is already anchored to a citation. Cache
 hits return the stored result plus `cache_hit: true`, which is the entire mechanism
-behind the UI's tiny "Served from cache" note — and provider/model is deliberately
-never part of any cache key, so a cached explanation is shared regardless of which
-provider generated it.
+behind the UI's tiny "Served from cache" note. The caller's provider is not part of any
+cache key, but the configured `CHAT_MODEL` is: only answers that model wrote are stored or
+served, so fallback and local answers are never replayed, and changing model keeps the old
+rows in Postgres without serving them.
 
 Each hit also mints a signed `cache_token` (`app/core/cache_evict.py`: HMAC over a
 base64url JSON payload, ~1h TTL, secret from `CACHE_EVICT_SECRET` or a per-process
@@ -683,7 +686,7 @@ not just by trusting the dashboard: a chain run with two children, `embed_query`
 calls behave identically, nothing is sent anywhere, so this never becomes a hard dependency
 for the CLI or the demo.
 
-**The root chain run's Name is set dynamically to the model that answered** (`gpt-4o-mini`,
+**The root chain run's Name is set dynamically to the model that answered** (`gpt-6.1-terra`,
 `qwen/qwen3-4b-2507`, etc.) via `get_current_run_tree().name = ...` at the top of
 `answer_question()`/`answer_question_stream()`, rather than staying the static
 `"answer_question"` string. This looks similar to an earlier attempt (auto-generating a

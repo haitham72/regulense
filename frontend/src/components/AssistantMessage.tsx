@@ -9,7 +9,7 @@ import FollowUpQuestions from "./FollowUpQuestions";
 import CacheNotice from "./CacheNotice";
 import { renderWithCitations } from "../lib/citations";
 import { pickFollowUpQuestions } from "../lib/followUpQuestions";
-import { OPENAI_FALLBACK_MODEL, OPENAI_PROVIDER_MODEL_LABELS } from "../lib/modelLabels";
+import { OPENAI_FALLBACK_MODEL, OPENAI_PRIMARY_MODEL, OPENAI_PROVIDER_MODEL_LABELS } from "../lib/modelLabels";
 
 interface Props {
   message?: Message;
@@ -116,7 +116,7 @@ export default function AssistantMessage({ message, streamingText, steps, isStre
                 style={{ color: "var(--ink-dim)", background: "var(--paper)", border: "1px dashed var(--rule)" }}
               >
                 <span aria-hidden>&#8644;</span>
-                Switched to {OPENAI_PROVIDER_MODEL_LABELS[OPENAI_FALLBACK_MODEL]} -- ChatGPT was temporarily
+                Switched to {OPENAI_PROVIDER_MODEL_LABELS[OPENAI_FALLBACK_MODEL]} -- {OPENAI_PROVIDER_MODEL_LABELS[OPENAI_PRIMARY_MODEL]} was temporarily
                 unavailable
               </div>
             )}

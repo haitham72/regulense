@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from slowapi.util import get_remote_address
 
 from app.api.schemas.cross_check import CrossCheckRegulationRequest
+from app.core import config
 from app.core.cache_evict import sign_cache_token
 from app.core.config import DAILY_OPENAI_CALL_CAP
 from app.core.cross_check_cache import lookup_cross_check_cache, store_cross_check_cache
@@ -105,11 +106,12 @@ def cross_check_regulation(request: Request, req: CrossCheckRegulationRequest):
             # retrieval.py, so "local" mode works here exactly like the main /ask
             # pipeline instead of falling into chat_completion (OpenAI->NaraRouter
             # only) and erroring about missing keys.
+            active_model = resolve_model(req.provider, model)
             resp = local_client.chat.completions.create(
-                model=resolve_model(req.provider, model), messages=messages, temperature=0
+                model=active_model, messages=messages, temperature=0
             )
         else:
-            resp, _ = chat_completion(messages, client_ip=get_remote_address(request))
+            resp, active_model = chat_completion(messages, client_ip=get_remote_address(request))
         explanation = (resp.choices[0].message.content or "").strip()
 
         result = {
@@ -120,7 +122,9 @@ def cross_check_regulation(request: Request, req: CrossCheckRegulationRequest):
                 for r in related
             ],
         }
-        store_cross_check_cache(conn, req.current_document_id, req.cited_page, req.question, result)
+        # Only the configured model's text is cached, never a fallback or local one.
+        if active_model == config.CHAT_MODEL:
+            store_cross_check_cache(conn, req.current_document_id, req.cited_page, req.question, result)
         return result
     except HTTPException:
         raise

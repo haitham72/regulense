@@ -20,9 +20,10 @@ from app.core.cross_check_cache import (
     store_cross_check_cache,
 )
 from app.core.diff_cache import evict_diff_cache, lookup_diff_cache, store_diff_cache
+from app.core.config import CHAT_MODEL
 from tests.conftest import QUERY_VEC, fake_request, seed_document
 
-RESULT = {"abstained": False, "answer": "Stub answer."}
+RESULT = {"abstained": False, "answer": "Stub answer.", "model_used": CHAT_MODEL}
 
 
 @pytest.fixture(autouse=True)

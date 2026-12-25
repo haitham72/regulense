@@ -12,6 +12,7 @@ import pytest
 
 from app.api.routers import cross_check as cross_check_router
 from app.api.schemas.cross_check import CrossCheckRegulationRequest
+from app.core import retrieval
 from tests.conftest import fake_request, seed_document
 
 
@@ -57,7 +58,7 @@ def cross_check_route_env(conn, redis_conn, monkeypatch):
 
     mock_response = MagicMock()
     mock_response.choices = [MagicMock(message=MagicMock(content="Fresh cross-check from the LLM."))]
-    spy = MagicMock(return_value=(mock_response, "gpt-4o-mini"))
+    spy = MagicMock(return_value=(mock_response, retrieval.CHAT_MODEL))
     monkeypatch.setattr(cross_check_router, "chat_completion", spy)
     return spy
 

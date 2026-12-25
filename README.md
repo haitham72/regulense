@@ -138,7 +138,7 @@ Nothing is hardcoded to the UAE except the corpus. Point `backend/corpus_urls.tx
 | Retrieval | Postgres 16 + pgvector, full-text `tsvector` (EN + AR), Reciprocal Rank Fusion |
 | Chunking | Docling `HybridChunker` with a merge and re-split pass |
 | Embeddings | OpenAI `text-embedding-3-small` (1536-d) |
-| Generation | `gpt-4o-mini` (temperature 0) with automatic fallback, or local via LM Studio |
+| Generation | `gpt-6.1-terra` at `medium` reasoning effort (`CHAT_MODEL`, `CHAT_REASONING_EFFORT`) with automatic fallback, or local via LM Studio; the relevance guardrail stays on `gpt-4o-mini` |
 | Cache | Redis (L1 exact-key) + Postgres (L2 paraphrase) |
 | Frontend | React 19, TypeScript, Vite, Tailwind v4 |
 | Ops | Docker Compose; GitHub Actions running tests against a real pgvector |

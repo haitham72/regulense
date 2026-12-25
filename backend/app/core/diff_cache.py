@@ -18,7 +18,7 @@ import json
 import logging
 import time
 
-from app.core.answer_cache import normalize_question
+from app.core.answer_cache import model_cache_tag, normalize_question
 from app.core.config import CACHE_REDIS_TTL_SECONDS, REDIS_URL
 
 logger = logging.getLogger(__name__)
@@ -46,8 +46,14 @@ def _mark_redis_degraded() -> None:
     _redis_degraded_until = time.time() + REDIS_COOLDOWN_SECONDS
 
 
+def cache_question(question: str) -> str:
+    """The question part of both cache keys, tagged with the configured model so an
+    earlier model's rows stay stored but are no longer served."""
+    return normalize_question(question) + model_cache_tag()
+
+
 def redis_cache_key(current_document_id: int, previous_document_id: int, question: str) -> str:
-    raw = f"{current_document_id}|{previous_document_id}|{normalize_question(question)}"
+    raw = f"{current_document_id}|{previous_document_id}|{cache_question(question)}"
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
     return f"{CACHE_KEY_PREFIX}{digest}"
 
@@ -139,7 +145,7 @@ def _postgres_lookup(conn, current_document_id: int, previous_document_id: int, 
               AND previous_document_id = %s
               AND question_normalized = %s
             """,
-            (current_document_id, previous_document_id, normalize_question(question)),
+            (current_document_id, previous_document_id, cache_question(question)),
         )
         row = cur.fetchone()
     if not row:
@@ -175,7 +181,7 @@ def _postgres_store(conn, current_document_id: int, previous_document_id: int, q
                 (
                     current_document_id,
                     previous_document_id,
-                    normalize_question(question),
+                    cache_question(question),
                     question,
                     json.dumps(result, default=str),
                 ),
@@ -234,7 +240,7 @@ def evict_diff_cache(conn, current_document_id: int, previous_document_id: int, 
                 WHERE current_document_id = %s AND previous_document_id = %s
                   AND question_normalized = %s
                 """,
-                (current_document_id, previous_document_id, normalize_question(question)),
+                (current_document_id, previous_document_id, cache_question(question)),
             )
             removed = cur.rowcount > 0 or removed
         conn.commit()

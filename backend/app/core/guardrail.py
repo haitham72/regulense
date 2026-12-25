@@ -29,6 +29,7 @@ from __future__ import annotations
 import logging
 import re
 
+from app.core.config import GUARDRAIL_MODEL
 from app.core.safety import build_user_message
 
 logger = logging.getLogger(__name__)
@@ -163,8 +164,8 @@ def check_relevance(
     pipeline: any failure (model down, timeout, fallback unconfigured) logs and
     returns relevant=True so the numeric tiering decides, as before.
 
-    Judge model: ALWAYS chat_completion's OpenAI->NaraRouter chain (currently
-    gpt-4o-mini), never the caller's selected provider. Measured live: local qwen 4B
+    Judge model: ALWAYS chat_completion's OpenAI->NaraRouter chain (on OpenAI,
+    GUARDRAIL_MODEL), never the caller's selected provider. Measured live: local qwen 4B
     rejected specific operational questions ("How many students may one school nurse
     cover...") that gpt-4o-mini accepts with identical retrieved evidence, and a bad
     verdict silently suppresses a real answer -- the one place a weaker model is not
@@ -179,6 +180,7 @@ def check_relevance(
         messages = _build_messages(question, chunks)
         resp, _ = chat_completion(
             messages, client_ip=client_ip, max_tokens=GUARDRAIL_MAX_TOKENS,
+            model=GUARDRAIL_MODEL,
         )
         # chat_completion is non-streaming here, but NaraRouter has emitted a
         # trailing chunk with an empty choices list before -- guard the same way

@@ -44,6 +44,16 @@ DAILY_OPENAI_CALL_CAP = int(os.environ.get("DAILY_OPENAI_CALL_CAP", "300"))
 # so data survives Render free web sleep (the web dyno sleeping does not wipe Upstash).
 REDIS_URL = os.environ.get("REDIS_URL", "").strip() or None
 
+# Model that writes user-facing answers, version comparisons and cross-checks.
+CHAT_MODEL = os.environ.get("CHAT_MODEL", "").strip() or "gpt-6.1-terra"
+# reasoning_effort for reasoning models; ignored for models that don't take it.
+CHAT_REASONING_EFFORT = os.environ.get("CHAT_REASONING_EFFORT", "").strip() or "medium"
+# The relevance gate stays on a small non-reasoning model: its verdict is capped at a
+# few hundred tokens, which reasoning tokens could use up and leave empty.
+GUARDRAIL_MODEL = "gpt-4o-mini"
+# Cache rows written before the cache knew about models were all written by this one.
+LEGACY_CACHE_MODEL = "gpt-4o-mini"
+
 # Cosine similarity floor for Postgres L2 paraphrase hits (1 - embedding <=> query).
 CACHE_HIT_THRESHOLD = float(os.environ.get("CACHE_HIT_THRESHOLD", "0.92"))
 

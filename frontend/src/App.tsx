@@ -6,9 +6,7 @@ import ChatInput from "./components/ChatInput";
 import MessageList from "./components/MessageList";
 import UserMessage from "./components/UserMessage";
 import AssistantMessage from "./components/AssistantMessage";
-import OnboardingHome, { ONBOARDING_HOME_STORAGE_KEY } from "./components/OnboardingHome";
-import OnboardingWelcome, { ONBOARDING_STORAGE_KEY } from "./components/OnboardingWelcome";
-import FeaturePopup, { hasSeenFeaturePopup, markFeaturePopupSeen } from "./components/FeaturePopup";
+import FeaturePopup from "./components/FeaturePopup";
 import { AskError, createChat, getChat, saveChatMessage, streamAsk, useChatList } from "./api/client";
 import { getClientId } from "./api/clientId";
 import useBackendReady from "./hooks/useBackendReady";
@@ -21,22 +19,6 @@ interface QueuedAsk {
   request: AskRequest;
 }
 
-function shouldShowHome(): boolean {
-  try {
-    return sessionStorage.getItem(ONBOARDING_HOME_STORAGE_KEY) !== "complete";
-  } catch {
-    return true;
-  }
-}
-
-function shouldShowOnboarding(): boolean {
-  try {
-    return sessionStorage.getItem(ONBOARDING_STORAGE_KEY) !== "complete";
-  } catch {
-    return true;
-  }
-}
-
 function Chat() {
   const { ready, elapsed, failed } = useBackendReady();
   const clientIdRef = useRef<string>(getClientId());
@@ -47,18 +29,8 @@ function Chat() {
   const [streamingText, setStreamingText] = useState("");
   const [pendingQuestion, setPendingQuestion] = useState("");
   const [showWaitWarning, setShowWaitWarning] = useState(false);
-  // Three layers, shown in order: the full-page Home (vertical SaaS page) first, then
-  // the blocking modal (OnboardingWelcome) over the chat, then the chat itself -- each
-  // gated by its own sessionStorage key so a same-session remount doesn't replay any
-  // of them once dismissed.
-  const [showHome, setShowHome] = useState(shouldShowHome);
-  const [showOnboarding, setShowOnboarding] = useState(() => !shouldShowHome() && shouldShowOnboarding());
   const [showFeaturePopup, setShowFeaturePopup] = useState(false);
 
-  const completeHome = () => {
-    setShowHome(false);
-    if (shouldShowOnboarding()) setShowOnboarding(true);
-  };
   // The chat a message gets persisted into. A ref because persistence side effects
   // (fired from async callbacks) need the current value synchronously, not a stale
   // closure from the render that scheduled them; mirrored into state so the sidebar
@@ -131,14 +103,6 @@ function Chat() {
     setStreamingText("");
     mutation.mutate(queuedAsk.request);
   };
-
-  // Shown once, the first time the user actually reaches the chat (not during the
-  // Home page or the onboarding modal) -- persisted in localStorage so it never
-  // resurfaces automatically after that, unlike the per-session sessionStorage above.
-  useEffect(() => {
-    if (showHome || showOnboarding) return;
-    if (!hasSeenFeaturePopup()) setShowFeaturePopup(true);
-  }, [showHome, showOnboarding]);
 
   useEffect(() => {
     if (!ready || failed || mutation.isPending || askInFlightRef.current || queuedAsks.length === 0) return;
@@ -245,7 +209,7 @@ function Chat() {
   };
 
   // Which model actually answered most recently -- the OpenAI->NaraRouter fallback
-  // means "openai" provider doesn't always mean gpt-4o-mini answered. Only ever set
+  // means "openai" provider doesn't always mean the primary model answered. Only ever set
   // from a real answer (never an abstention, which carries no model_used).
   const lastModelUsed = messages
     .slice()
@@ -264,7 +228,6 @@ function Chat() {
     <>
       <AppShell
         onNewChat={startNewChat}
-        onHome={() => setShowHome(true)}
         chats={chats}
         activeChatId={currentChatId}
         onSelectChat={selectChat}
@@ -273,6 +236,11 @@ function Chat() {
       <>
       <ChatHeader onOpenTips={() => setShowFeaturePopup(true)} onToggleSidebar={onToggleSidebar} />
       <MessageList>
+        {messages.length === 0 && !showPendingAssistant && (
+          <p className="m-auto max-w-[44ch] text-center text-[14px]" style={{ color: "var(--ink-dim)" }}>
+            Ask about DHA, DoH or MOHAP health regulation. Every answer cites the document, version and page.
+          </p>
+        )}
         {messages.map((m, i) => {
           if (m.role === "user") return <UserMessage key={m.id} content={m.content} />;
           const precedingQuestion = messages[i - 1]?.content ?? "";
@@ -324,16 +292,7 @@ function Chat() {
       </>
       )}
       </AppShell>
-      {showHome && <OnboardingHome onComplete={completeHome} />}
-      {!showHome && showOnboarding && <OnboardingWelcome onComplete={() => setShowOnboarding(false)} />}
-      {showFeaturePopup && (
-        <FeaturePopup
-          onClose={() => {
-            markFeaturePopupSeen();
-            setShowFeaturePopup(false);
-          }}
-        />
-      )}
+      {showFeaturePopup && <FeaturePopup onClose={() => setShowFeaturePopup(false)} />}
     </>
   );
 }

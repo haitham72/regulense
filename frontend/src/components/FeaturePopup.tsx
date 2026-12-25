@@ -1,26 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 
-export const FEATURE_POPUP_STORAGE_KEY = "regulense-feature-popup-v1";
-const SEEN = "seen";
-
-// sessionStorage, not localStorage: matches Home/OnboardingWelcome's per-session reset
-// (once-ever via localStorage read as "it stopped showing" once dismissed).
-export function hasSeenFeaturePopup(): boolean {
-  try {
-    return sessionStorage.getItem(FEATURE_POPUP_STORAGE_KEY) === SEEN;
-  } catch {
-    return false;
-  }
-}
-
-export function markFeaturePopupSeen(): void {
-  try {
-    sessionStorage.setItem(FEATURE_POPUP_STORAGE_KEY, SEEN);
-  } catch {
-    // The popup still works this visit without persistence; it'll just resurface next time.
-  }
-}
-
 const PANELS = [
   {
     eyebrow: "Superseded versions",
@@ -75,9 +54,8 @@ interface Props {
   onClose: () => void;
 }
 
-/** A deliberately heavier, blocking walkthrough -- dimmed backdrop, a horizontal
- * sliding deck between panels -- distinct on purpose from the main onboarding's
- * vertical scroll: this is a short modal interruption shown once, not a page. */
+/** Feature walkthrough, opened only from the header's Tips button: dimmed backdrop and
+ * a horizontal sliding deck between panels. */
 export default function FeaturePopup({ onClose }: Props) {
   const [index, setIndex] = useState(0);
   const isLast = index === PANELS.length - 1;

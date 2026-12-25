@@ -17,6 +17,7 @@ from app.api.routers import diff as diff_router
 from app.api.schemas.diff import DiffFollowupRequest
 from app.core import diff_cache
 from app.core.diff_cache import lookup_diff_cache, store_diff_cache
+from app.core import retrieval
 from tests.conftest import fake_request, seed_document
 
 
@@ -141,7 +142,7 @@ def test_diff_postgres_hit_backfills_redis(conn, redis_conn):
             )
             VALUES (%s, %s, %s, %s, %s::jsonb)
             """,
-            (current_id, previous_id, "what changed about license renewal?", question, '{"available": true, "explanation": "x"}'),
+            (current_id, previous_id, diff_cache.cache_question(question), question, '{"available": true, "explanation": "x"}'),
         )
     conn.commit()
     assert redis_conn.dbsize() == 0
@@ -186,7 +187,7 @@ def diff_route_env(conn, redis_conn, monkeypatch):
 
     mock_response = MagicMock()
     mock_response.choices = [MagicMock(message=MagicMock(content="Fresh explanation from the LLM."))]
-    spy = MagicMock(return_value=(mock_response, "gpt-4o-mini"))
+    spy = MagicMock(return_value=(mock_response, retrieval.CHAT_MODEL))
     monkeypatch.setattr(diff_router, "chat_completion", spy)
     return spy
 
@@ -401,11 +402,10 @@ def test_diff_followup_local_provider_uses_local_client(diff_route_env, conn, mo
     assert create_mock.call_args.kwargs["model"] == "test-local-model"
     diff_route_env.assert_not_called()
 
-    # A repeat local call is a cache hit: marked, and no second LLM call.
+    # A local model's text is never cached as the configured model's answer.
     repeat = diff_router.diff_followup(fake_request(), req)
-    assert repeat["cache_hit"] is True
-    assert repeat["explanation"] == "Local explanation."
-    create_mock.assert_called_once()
+    assert "cache_hit" not in repeat
+    assert create_mock.call_count == 2
 
 
 def test_diff_followup_openai_provider_still_uses_chat_completion(diff_route_env, conn, monkeypatch):

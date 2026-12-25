@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocalModels } from "../api/client";
-import { OPENAI_PROVIDER_MODEL_LABELS } from "../lib/modelLabels";
+import { OPENAI_PRIMARY_MODEL, OPENAI_PROVIDER_MODEL_LABELS } from "../lib/modelLabels";
 import type { Provider } from "../types/api";
 
 interface Props {
@@ -16,7 +16,7 @@ interface Props {
   /** The model that actually answered the most recent question. The "openai" provider
    * button falls back to NaraRouter under the hood (see retrieval.py's chat_completion())
    * when OpenAI is rate-limited or down, so its label reflects whichever model is
-   * actually live right now rather than always claiming ChatGPT answered. */
+   * actually live right now rather than always claiming the primary model answered. */
   lastModelUsed?: string;
 }
 
@@ -34,7 +34,7 @@ const AUTHORITIES = [
 ];
 
 export default function ChatInput({ onSubmit, isPending, showPrompts, lastModelUsed }: Props) {
-  const openaiProviderLabel = (lastModelUsed && OPENAI_PROVIDER_MODEL_LABELS[lastModelUsed]) || "ChatGPT";
+  const openaiProviderLabel = (lastModelUsed && OPENAI_PROVIDER_MODEL_LABELS[lastModelUsed]) || OPENAI_PROVIDER_MODEL_LABELS[OPENAI_PRIMARY_MODEL];
   const [question, setQuestion] = useState("");
   const [supersededFilter, setSupersededFilter] = useState(true);
   const [authorityFilter, setAuthorityFilter] = useState("");

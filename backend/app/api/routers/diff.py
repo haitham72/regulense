@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from slowapi.util import get_remote_address
 
 from app.api.schemas.diff import DiffFollowupRequest
+from app.core import config
 from app.core.cache_evict import sign_cache_token
 from app.core.config import DAILY_OPENAI_CALL_CAP
 from app.core.db import get_connection, increment_daily_usage, release_connection
@@ -133,11 +134,12 @@ def diff_followup(request: Request, req: DiffFollowupRequest):
             # retrieval.py, so "local" mode works here exactly like the main /ask
             # pipeline instead of falling into chat_completion (OpenAI->NaraRouter
             # only) and erroring about missing keys.
+            active_model = resolve_model(req.provider, model)
             resp = local_client.chat.completions.create(
-                model=resolve_model(req.provider, model), messages=messages, temperature=0
+                model=active_model, messages=messages, temperature=0
             )
         else:
-            resp, _ = chat_completion(messages, client_ip=get_remote_address(request))
+            resp, active_model = chat_completion(messages, client_ip=get_remote_address(request))
         explanation = (resp.choices[0].message.content or "").strip()
 
         result = {
@@ -146,7 +148,9 @@ def diff_followup(request: Request, req: DiffFollowupRequest):
             "previous_effective_date": prev["effective_date"],
             "explanation": explanation,
         }
-        store_diff_cache(conn, req.current_document_id, prev["id"], req.question, result)
+        # Only the configured model's text is cached, never a fallback or local one.
+        if active_model == config.CHAT_MODEL:
+            store_diff_cache(conn, req.current_document_id, prev["id"], req.question, result)
         return result
     except HTTPException:
         raise

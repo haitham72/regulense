@@ -3,8 +3,9 @@
 Lookup order: Redis exact → Postgres cosine under the same non-LLM filters → miss.
 On Postgres hit, backfill Redis. On full miss after a successful answer, write both.
 
-Provider/model are intentionally NOT part of the cache key (LLM choice must not
-split or poison the cache). History-bearing asks skip the cache entirely.
+The caller's provider choice is NOT part of the cache key, but the configured
+CHAT_MODEL is: only answers that model wrote are stored or served, so changing model
+leaves old rows in place without serving them.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import logging
 import time
 from typing import Any
 
+from app.core import config
 from app.core.config import CACHE_HIT_THRESHOLD, CACHE_REDIS_TTL_SECONDS, REDIS_URL
 
 logger = logging.getLogger(__name__)
@@ -48,6 +50,12 @@ def normalize_question(question: str) -> str:
     return " ".join(question.strip().lower().split())
 
 
+def model_cache_tag() -> str:
+    """Suffix that separates cache keys by model. Empty for the model that wrote every
+    pre-existing row, so switching back to it finds those rows again."""
+    return "" if config.CHAT_MODEL == config.LEGACY_CACHE_MODEL else f"|model:{config.CHAT_MODEL}"
+
+
 def cache_filters_key(superseded_filter: bool, authority_filter: str | None) -> str:
     """Stable filter segment for Redis keys — all non-LLM ask filters."""
     auth = authority_filter if authority_filter else ""
@@ -55,7 +63,7 @@ def cache_filters_key(superseded_filter: bool, authority_filter: str | None) -> 
 
 
 def redis_cache_key(question: str, superseded_filter: bool, authority_filter: str | None) -> str:
-    raw = f"{normalize_question(question)}|{cache_filters_key(superseded_filter, authority_filter)}"
+    raw = f"{normalize_question(question)}|{cache_filters_key(superseded_filter, authority_filter)}{model_cache_tag()}"
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
     return f"{CACHE_KEY_PREFIX}{digest}"
 
@@ -200,10 +208,11 @@ def _postgres_lookup(
             FROM answer_cache
             WHERE superseded_filter = %s
               AND authority_filter IS NOT DISTINCT FROM %s
+              AND result_json->>'model_used' = %s
             ORDER BY query_embedding <=> %s::vector
             LIMIT 1
             """,
-            (query_vec, superseded_filter, authority_filter, query_vec),
+            (query_vec, superseded_filter, authority_filter, config.CHAT_MODEL, query_vec),
         )
         row = cur.fetchone()
     if not row:
@@ -314,8 +323,9 @@ def store_answer_cache(
     authority_filter: str | None,
     result: dict,
 ) -> None:
-    """Best-effort write to Postgres then Redis. Never raises to callers."""
-    if result.get("abstained"):
+    """Best-effort write to Postgres then Redis. Never raises to callers. Fallback
+    and local-model answers are not stored, so the cache never replaces CHAT_MODEL."""
+    if result.get("abstained") or result.get("model_used") != config.CHAT_MODEL:
         return
     _postgres_store(conn, question, query_vec, superseded_filter, authority_filter, result)
     _redis_set(question, superseded_filter, authority_filter, result)

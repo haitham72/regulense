@@ -19,7 +19,8 @@ from __future__ import annotations
 import json
 import logging
 
-from app.core.answer_cache import write_redis_cache
+from app.core import config
+from app.core.answer_cache import model_cache_tag, write_redis_cache
 from app.core.diff_cache import write_redis_cache as write_diff_redis_cache
 
 logger = logging.getLogger(__name__)
@@ -43,7 +44,9 @@ def warm_all_caches(conn) -> dict:
                 """
                 SELECT question_raw, superseded_filter, authority_filter, result_json
                 FROM answer_cache
-                """
+                WHERE result_json->>'model_used' = %s
+                """,
+                (config.CHAT_MODEL,),
             )
             rows = cur.fetchall()
 
@@ -61,7 +64,9 @@ def warm_all_caches(conn) -> dict:
                 """
                 SELECT current_document_id, previous_document_id, question_raw, result_json
                 FROM diff_cache
-                """
+                WHERE coalesce(substring(question_normalized from '[|]model:.*$'), '') = %s
+                """,
+                (model_cache_tag(),),
             )
             rows = cur.fetchall()
 

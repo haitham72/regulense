@@ -3,7 +3,6 @@ import type { ChatSummary } from "../types/api";
 
 interface Props {
   onNewChat: () => void;
-  onHome: () => void;
   chats: ChatSummary[];
   activeChatId: string | null;
   onSelectChat: (chatId: string) => void;
@@ -17,7 +16,7 @@ interface Props {
   collapsed: boolean;
 }
 
-export default function Sidebar({ onNewChat, onHome, chats, activeChatId, onSelectChat, open, onClose, collapsed }: Props) {
+export default function Sidebar({ onNewChat, chats, activeChatId, onSelectChat, open, onClose, collapsed }: Props) {
   const { data: stats } = useCorpusStats();
 
   return (
@@ -26,7 +25,7 @@ export default function Sidebar({ onNewChat, onHome, chats, activeChatId, onSele
       // Desktop (md+): a collapsible flex column -- z-index is scoped to mobile only
       // (md:z-auto) because a flex/grid item's z-index applies even at `position:
       // static` (a CSS special case), so the un-scoped z-50 this used to carry sat
-      // above every full-page overlay's z-40 (onboarding, home) despite `position:
+      // above every full-page overlay's z-40 despite `position:
       // static` making it "just a column" -- the fix that actually mattered.
       className={`fixed inset-y-0 left-0 z-50 flex w-[80vw] max-w-[280px] shrink-0 flex-col gap-4 overflow-hidden p-4 transition-all duration-200 ease-out md:static md:z-auto md:max-w-none md:translate-x-0 ${
         open ? "translate-x-0" : "-translate-x-full"
@@ -49,8 +48,8 @@ export default function Sidebar({ onNewChat, onHome, chats, activeChatId, onSele
 
       <button
         type="button"
-        onClick={onHome}
-        aria-label="ReguLense home -- replay the introduction"
+        onClick={onNewChat}
+        aria-label="ReguLense home"
         className="flex flex-col items-start gap-4 rounded-md border-0 bg-transparent p-0 text-left cursor-pointer"
       >
         <div className="rounded-md p-2.5" style={{ background: "#fff" }}>
