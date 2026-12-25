@@ -51,6 +51,12 @@ CHAT_REASONING_EFFORT = os.environ.get("CHAT_REASONING_EFFORT", "").strip() or "
 # The relevance gate stays on a small non-reasoning model: its verdict is capped at a
 # few hundred tokens, which reasoning tokens could use up and leave empty.
 GUARDRAIL_MODEL = "gpt-4o-mini"
+# Answers a visitor who is over the per-minute limit while OpenAI is healthy.
+RATE_LIMIT_MODEL = "gpt-4o-mini"
+# Backup model on NaraRouter, used only when OpenAI itself fails.
+NARAROUTER_MODEL = os.environ.get("NARAROUTER_MODEL", "").strip() or "glm-5.3-flash-free"
+# The only thing a visitor is told when answering fails.
+BUSY_MESSAGE = "The answer service is busy. Please try again in a minute."
 # Cache rows written before the cache knew about models were all written by this one.
 LEGACY_CACHE_MODEL = "gpt-4o-mini"
 

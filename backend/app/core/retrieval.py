@@ -32,7 +32,13 @@ from app.core.answer_cache import (
     store_answer_cache,
 )
 from app.core.cache_evict import sign_cache_token
-from app.core.config import CACHE_HIT_THRESHOLD, CHAT_MODEL, CHAT_REASONING_EFFORT
+from app.core.config import (
+    CACHE_HIT_THRESHOLD,
+    CHAT_MODEL,
+    CHAT_REASONING_EFFORT,
+    NARAROUTER_MODEL,
+    RATE_LIMIT_MODEL,
+)
 from app.core.safety import build_user_message, screen_question
 from app.services.suggestions import find_suggested_followups, is_mined_question
 
@@ -90,10 +96,9 @@ local_client = wrap_openai(OpenAI(base_url=LOCAL_BASE_URL, api_key="lm-studio"))
 # NaraRouter as a chat-generation fallback only -- embeddings always stay on OpenAI (see
 # LOCAL_BASE_URL comment above; NaraRouter has no embedding models). Not a primary/
 # secondary split: OpenAI is used whenever it's healthy, this exists purely so an
-# OpenAI outage or rate limit degrades to a different model instead of surfacing an
+# OpenAI outage or account rate limit degrades to a different model instead of surfacing an
 # error to the user.
 NARAROUTER_API_KEY = os.environ.get("NARAROUTER_API_KEY", "")
-NARAROUTER_MODEL = "laguna-s-2.1"
 nararouter_client = (
     wrap_openai(OpenAI(api_key=NARAROUTER_API_KEY, base_url="https://router.bynara.id/v1"))
     if NARAROUTER_API_KEY else None
@@ -121,9 +126,9 @@ def _mark_openai_degraded() -> None:
 # Separate from the failure-triggered cooldown above: a single client hammering OpenAI
 # with back-to-back questions burns through real spend even when OpenAI is perfectly
 # healthy. After OPENAI_PER_IP_LIMIT calls from the same IP within the trailing
-# OPENAI_PER_IP_WINDOW_SECONDS, that IP's further calls in the window route straight to
-# NaraRouter instead -- a soft cap that degrades service rather than hard-blocking with
-# a 429. Single uvicorn worker (see render.yaml), so plain in-memory state is safe --
+# OPENAI_PER_IP_WINDOW_SECONDS, that IP's further calls in the window are answered by the
+# cheaper RATE_LIMIT_MODEL, still on OpenAI -- a soft cap that degrades service rather
+# than hard-blocking with a 429. Single uvicorn worker (see render.yaml), so plain in-memory state is safe --
 # same reasoning as the connection pool in db.py.
 OPENAI_PER_IP_LIMIT = int(os.environ.get("OPENAI_PER_IP_LIMIT", "12"))  # a new question uses 2
 OPENAI_PER_IP_WINDOW_SECONDS = 60
@@ -215,9 +220,34 @@ def openai_params(model: str, max_tokens: int | None = None) -> dict:
     return params
 
 
+class AnswerServiceBusy(RuntimeError):
+    """No model could answer. Routers show the visitor BUSY_MESSAGE, never the cause."""
+
+
+def _backup_create(**kwargs):
+    """The single NaraRouter call. Any failure becomes AnswerServiceBusy."""
+    if nararouter_client is None:
+        raise AnswerServiceBusy("OpenAI is unavailable and NARAROUTER_API_KEY is not configured")
+    try:
+        return nararouter_client.chat.completions.create(model=NARAROUTER_MODEL, **kwargs)
+    except Exception as exc:
+        logger.warning("backup model %s failed", NARAROUTER_MODEL, exc_info=True)
+        raise AnswerServiceBusy(f"backup model failed: {exc}") from exc
+
+
+def _result_flags(active_model: str, provider: str) -> dict:
+    """Says in the payload why an answer did not come from CHAT_MODEL."""
+    if provider != "openai" or active_model == CHAT_MODEL:
+        return {}
+    if active_model == NARAROUTER_MODEL:
+        return {"fallback_used": True}
+    return {"rate_limited": True}
+
+
 def chat_completion(messages: list[dict], client_ip: str | None = None, stream: bool = False,
                     max_tokens: int | None = None, model: str | None = None):
-    """OpenAI first, NaraRouter fallback on failure or per-IP overuse -- see the
+    """OpenAI first (RATE_LIMIT_MODEL when this IP is over its limit), NaraRouter only
+    when OpenAI fails -- see the
     comments above. Shared by generate_answer(), the guardrail, and the on-demand
     /diff-followup and /cross-check-regulation routers, which call this directly
     since they build their own one-off prompts rather than going through
@@ -225,8 +255,8 @@ def chat_completion(messages: list[dict], client_ip: str | None = None, stream: 
     CHAT_MODEL on the OpenAI attempt (the guardrail uses it). Returns (response, active_model_actually_used)."""
     ip_limited = client_ip is not None and _openai_ip_limit_exceeded(client_ip)
     extra = {} if max_tokens is None else {"max_tokens": max_tokens}
-    openai_model = model or CHAT_MODEL
-    if not _openai_is_degraded() and not ip_limited:
+    openai_model = model or (RATE_LIMIT_MODEL if ip_limited else CHAT_MODEL)
+    if not _openai_is_degraded():
         try:
             resp = _openai_chat_create(model=openai_model, messages=messages, stream=stream,
                                        **openai_params(openai_model, max_tokens))
@@ -235,9 +265,7 @@ def chat_completion(messages: list[dict], client_ip: str | None = None, stream: 
             return resp, openai_model
         except Exception:
             _mark_openai_degraded()
-    if nararouter_client is None:
-        raise RuntimeError("OpenAI is unavailable and NARAROUTER_API_KEY is not configured -- no fallback available")
-    resp = nararouter_client.chat.completions.create(model=NARAROUTER_MODEL, messages=messages, temperature=0, stream=stream, **extra)
+    resp = _backup_create(messages=messages, temperature=0, stream=stream, **extra)
     return resp, NARAROUTER_MODEL
 
 
@@ -776,7 +804,7 @@ def _build_messages(
 
 def _finish_answer_text(text: str, provider: str, active_model: str) -> str:
     """Shared post-processing for both the blocking and streaming generation paths."""
-    if provider == "local":
+    if provider == "local" or active_model == NARAROUTER_MODEL:
         text = _THINK_BLOCK.sub("", text)
     text = text.strip()
     if not text:
@@ -951,10 +979,17 @@ def answer_question_stream(
     yield {"step": "citing_source", "title": document["title"], "doc_code": document["doc_code"], "version": document["version"]}
 
     active_model = resolve_model(provider, model)
+    use_nara = provider == "openai" and _openai_is_degraded()
+    limited = (
+        provider == "openai" and not use_nara
+        and client_ip is not None and _openai_ip_limit_exceeded(client_ip)
+    )
+    if limited:
+        active_model = RATE_LIMIT_MODEL
+        yield {"step": "provider_fallback", "detail": f"several questions in a minute -- using {active_model}"}
     yield {"step": "generating_answer", "detail": active_model}
     if provider == "openai":
         messages = _build_messages(question, filtered_chunks, tier, history)
-        use_nara = _openai_is_degraded() or (client_ip is not None and _openai_ip_limit_exceeded(client_ip))
         if not use_nara:
             try:
                 # Token-level streaming for OpenAI only -- OpenAI models never emit the
@@ -967,9 +1002,8 @@ def answer_question_stream(
                 # so it's never streamed here, see the branch below.
                 stream_iter = _stream_with_heartbeats(
                     client.chat.completions.create,
-                    model=CHAT_MODEL, messages=messages, stream=True, **openai_params(CHAT_MODEL),
+                    model=active_model, messages=messages, stream=True, **openai_params(active_model),
                 )
-                active_model = CHAT_MODEL
                 answer_text = ""
                 for stream_chunk in stream_iter:
                     if isinstance(stream_chunk, dict):
@@ -987,24 +1021,20 @@ def answer_question_stream(
                 _mark_openai_degraded()
                 use_nara = True
         if use_nara:
-            if nararouter_client is None:
-                raise RuntimeError("OpenAI is unavailable and NARAROUTER_API_KEY is not configured -- no fallback available")
             # A failure can land here after OpenAI already streamed part of an answer
             # (a rare mid-stream drop, not just an upfront rate limit) -- tell the
             # frontend to discard whatever it already has before NaraRouter's full,
             # independent answer arrives, or the two would run together as one
             # garbled response.
             yield {"step": "answer_reset"}
-            reason = "OpenAI unavailable" if _openai_is_degraded() else "rate limit reached"
-            yield {"step": "provider_fallback", "detail": f"{reason} -- switching to NaraRouter"}
+            yield {"step": "provider_fallback", "detail": "OpenAI unavailable -- switching to the backup model"}
             # Non-streaming: delivered as one instant chunk instead of token-by-token,
             # trading the typing effect for not depending on NaraRouter's flaky stream.
             # Heartbeats keep the SSE alive while this blocking call runs (it can take
             # a while, and the frontend would otherwise idle-timeout).
             nara_out: list = []
             for event in _call_with_heartbeats(
-                nara_out, nararouter_client.chat.completions.create,
-                model=NARAROUTER_MODEL, messages=messages, temperature=0, stream=False,
+                nara_out, _backup_create, messages=messages, temperature=0, stream=False,
             ):
                 yield event
             resp = nara_out[0]
@@ -1025,7 +1055,7 @@ def answer_question_stream(
     result = {
         "abstained": False,
         "answer": answer_text,
-        "model_used": active_model,
+        "model_used": active_model, **_result_flags(active_model, provider),
         "top_score": top_score,
         "confidence_tier": tier,
         "document": document,
@@ -1142,7 +1172,7 @@ def answer_question(
     result = {
         "abstained": False,
         "answer": answer_text,
-        "model_used": active_model,
+        "model_used": active_model, **_result_flags(active_model, provider),
         "top_score": top_score,
         "confidence_tier": tier,
         "document": document,

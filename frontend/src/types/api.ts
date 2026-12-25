@@ -96,6 +96,9 @@ export interface Answered {
   abstained: false;
   answer: string;
   model_used?: string;
+  /** Set when the answer did not come from the primary model, and why. */
+  rate_limited?: boolean;
+  fallback_used?: boolean;
   top_score: number;
   confidence_tier: ConfidenceTier;
   document: Document;

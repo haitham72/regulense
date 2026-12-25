@@ -9,7 +9,7 @@ import FollowUpQuestions from "./FollowUpQuestions";
 import CacheNotice from "./CacheNotice";
 import { renderWithCitations } from "../lib/citations";
 import { pickFollowUpQuestions } from "../lib/followUpQuestions";
-import { OPENAI_FALLBACK_MODEL, OPENAI_PRIMARY_MODEL, OPENAI_PROVIDER_MODEL_LABELS } from "../lib/modelLabels";
+import { OPENAI_PRIMARY_MODEL, OPENAI_PROVIDER_MODEL_LABELS } from "../lib/modelLabels";
 
 interface Props {
   message?: Message;
@@ -110,14 +110,16 @@ export default function AssistantMessage({ message, streamingText, steps, isStre
 
         {message && response && !response.abstained && (
           <>
-            {response.model_used === OPENAI_FALLBACK_MODEL && !response.cache_hit && (
+            {(response.rate_limited || response.fallback_used) && !response.cache_hit && (
               <div
                 className="mb-2 inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-[11px] font-semibold tracking-[0.02em]"
                 style={{ color: "var(--ink-dim)", background: "var(--paper)", border: "1px dashed var(--rule)" }}
               >
                 <span aria-hidden>&#8644;</span>
-                Switched to {OPENAI_PROVIDER_MODEL_LABELS[OPENAI_FALLBACK_MODEL]} -- {OPENAI_PROVIDER_MODEL_LABELS[OPENAI_PRIMARY_MODEL]} was temporarily
-                unavailable
+                Answered by {OPENAI_PROVIDER_MODEL_LABELS[response.model_used ?? ""] ?? response.model_used}
+                {response.rate_limited
+                  ? " -- you asked several questions within a minute"
+                  : ` -- ${OPENAI_PROVIDER_MODEL_LABELS[OPENAI_PRIMARY_MODEL]} was temporarily unavailable`}
               </div>
             )}
             <ReactMarkdown

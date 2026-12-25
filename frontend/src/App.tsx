@@ -275,7 +275,7 @@ function Chat() {
       </MessageList>
       {mutation.isError && (
         <p className="px-4 pb-2 text-[12px]" style={{ color: "var(--superseded-rust)" }}>
-          Something went wrong -- please try again.
+          {mutation.error instanceof AskError ? mutation.error.message : "Something went wrong -- please try again."}
         </p>
       )}
       {showWaitWarning && (

@@ -72,7 +72,9 @@ python -m cli.manage_documents list
 | `OPENAI_API_KEY` | (required) | Embeddings and generation |
 | `CHAT_MODEL` | `gpt-6.1-terra` | Model for answers, version comparison and cross-check |
 | `CHAT_REASONING_EFFORT` | `medium` | Reasoning effort, sent only to reasoning models |
-| `NARAROUTER_API_KEY` | (unset) | Fallback chat provider on rate limit or outage |
+| `NARAROUTER_API_KEY` | (unset) | Backup chat provider, used only when OpenAI fails |
+| `NARAROUTER_MODEL` | `glm-5.3-flash-free` | Model asked for on the backup provider |
+| `OPENAI_PER_IP_LIMIT` | `12` | OpenAI calls per IP per minute before answers move to `gpt-4o-mini` |
 | `DATABASE_URL` or `PG*` | (none) | Postgres connection, set one or the other |
 | `REDIS_URL` | (unset) | L1 exact-key answer cache |
 | `CACHE_HIT_THRESHOLD` | `0.92` | Cosine floor for a paraphrase cache hit |

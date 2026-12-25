@@ -2,19 +2,21 @@
 DAILY_OPENAI_CALL_CAP check, and SSE event formatting) stays inline
 here deliberately -- it isn't business logic, so it's not extracted to a service."""
 import json
+import logging
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from slowapi.util import get_remote_address
 
 from app.api.schemas.ask import AskRequest
-from app.core.config import DAILY_OPENAI_CALL_CAP
+from app.core.config import BUSY_MESSAGE, DAILY_OPENAI_CALL_CAP
 from app.core.db import get_connection, increment_daily_usage, release_connection
 from app.core.limiter import limiter
-from app.core.retrieval import answer_question, answer_question_stream
+from app.core.retrieval import AnswerServiceBusy, answer_question, answer_question_stream
 from app.services.enrichment import enrich_result
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.post("/ask")
@@ -43,7 +45,8 @@ def ask(request: Request, req: AskRequest):
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(500, str(e))
+        logger.exception("/ask failed")
+        raise HTTPException(503 if isinstance(e, AnswerServiceBusy) else 500, BUSY_MESSAGE)
     finally:
         release_connection(conn)
 
@@ -83,8 +86,9 @@ def ask_stream(request: Request, req: AskRequest):
                 if event["step"] == "done":
                     enrich_result(conn, event["result"])
                 yield f"data: {json.dumps(event, default=str)}\n\n"
-        except Exception as e:
-            yield f"data: {json.dumps({'step': 'error', 'detail': str(e)})}\n\n"
+        except Exception:
+            logger.exception("/ask-stream failed")
+            yield f"data: {json.dumps({'step': 'error', 'detail': BUSY_MESSAGE})}\n\n"
         finally:
             release_connection(conn)
 

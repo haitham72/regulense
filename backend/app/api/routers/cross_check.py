@@ -7,11 +7,11 @@ from slowapi.util import get_remote_address
 from app.api.schemas.cross_check import CrossCheckRegulationRequest
 from app.core import config
 from app.core.cache_evict import sign_cache_token
-from app.core.config import DAILY_OPENAI_CALL_CAP
+from app.core.config import BUSY_MESSAGE, DAILY_OPENAI_CALL_CAP
 from app.core.cross_check_cache import lookup_cross_check_cache, store_cross_check_cache
 from app.core.db import get_connection, increment_daily_usage, release_connection
 from app.core.limiter import limiter
-from app.core.retrieval import chat_completion, embed, local_client, resolve_model
+from app.core.retrieval import AnswerServiceBusy, chat_completion, embed, local_client, resolve_model
 from app.services.cross_reference import find_related_official_docs
 
 logger = logging.getLogger(__name__)
@@ -113,6 +113,8 @@ def cross_check_regulation(request: Request, req: CrossCheckRegulationRequest):
         else:
             resp, active_model = chat_completion(messages, client_ip=get_remote_address(request))
         explanation = (resp.choices[0].message.content or "").strip()
+        if not explanation:
+            raise AnswerServiceBusy(f"{active_model} returned no text")
 
         result = {
             "available": True,
@@ -129,6 +131,7 @@ def cross_check_regulation(request: Request, req: CrossCheckRegulationRequest):
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(500, str(e))
+        logger.exception("request failed")
+        raise HTTPException(503 if isinstance(e, AnswerServiceBusy) else 500, BUSY_MESSAGE)
     finally:
         release_connection(conn)

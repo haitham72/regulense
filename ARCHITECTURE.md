@@ -547,6 +547,12 @@ the browser and `backend/app/core/retrieval.py`, adding as little logic of their
    turns those into SSE comment lines (`: heartbeat`), which reset client idle timers and
    pass proxies while staying invisible to parsers and the reasoning trace.
 
+**Who answers.** `CHAT_MODEL` normally. A visitor over `OPENAI_PER_IP_LIMIT` calls in a
+minute is answered by `gpt-4o-mini`, still on OpenAI (`rate_limited` in the payload).
+NaraRouter (`NARAROUTER_MODEL`, default `glm-5.3-flash-free`) is called only when OpenAI
+itself fails (`fallback_used`). If nothing can answer, every route returns the same plain
+sentence (`BUSY_MESSAGE`) and the cause goes to the server log only.
+
 Two smaller supporting routes: `GET /local-models` queries LM Studio for its currently
 loaded chat models (filtering out embedding models), returning an empty list rather than
 an error if LM Studio isn't running, so the frontend's provider switcher can show "no local
